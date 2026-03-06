@@ -1,7 +1,7 @@
 import { X, Save, Terminal, FileKey, Globe, KeyRound, ShieldCheck } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
-import type { Credential, CredentialType } from '../credentialData';
-import { CREDENTIAL_TYPE_OPTIONS } from '../credentialData';
+import type { Credential, CredentialType, CredentialService } from '../credentialData';
+import { CREDENTIAL_TYPE_OPTIONS, CREDENTIAL_SERVICE_OPTIONS, SERVICE_URL_PLACEHOLDERS } from '../credentialData';
 import { useState, useEffect } from 'react';
 import { cn } from '@/lib/utils';
 
@@ -53,6 +53,9 @@ export function CredentialDrawer({ credential, isOpen, onClose, onSave, onUpdate
     // Kubeconfig fields
     const [kubeContent, setKubeContent] = useState('');
 
+    // Service tag (for api_token / api_basic_auth)
+    const [service, setService] = useState<CredentialService | ''>('');
+
     // API Token fields
     const [tokenUrl, setTokenUrl] = useState('');
     const [tokenValue, setTokenValue] = useState('');
@@ -94,11 +97,13 @@ export function CredentialDrawer({ credential, isOpen, onClose, onSave, onUpdate
                     case 'api_token':
                         setTokenUrl((cfg.url as string) ?? '');
                         setTokenValue('');
+                        setService((cfg.service as CredentialService) ?? '');
                         break;
                     case 'api_basic_auth':
                         setBasicUrl((cfg.url as string) ?? '');
                         setBasicUsername((cfg.username as string) ?? '');
                         setBasicPassword('');
+                        setService((cfg.service as CredentialService) ?? '');
                         break;
                 }
             } else {
@@ -120,6 +125,7 @@ export function CredentialDrawer({ credential, isOpen, onClose, onSave, onUpdate
                 setBasicUrl('');
                 setBasicUsername('');
                 setBasicPassword('');
+                setService('');
             }
         }
     }, [isOpen, credential]);
@@ -141,10 +147,16 @@ export function CredentialDrawer({ credential, isOpen, onClose, onSave, onUpdate
             }
             case 'kubeconfig':
                 return { content: kubeContent };
-            case 'api_token':
-                return { url: tokenUrl, token: tokenValue };
-            case 'api_basic_auth':
-                return { url: basicUrl, username: basicUsername, password: basicPassword };
+            case 'api_token': {
+                const cfg: Record<string, unknown> = { url: tokenUrl, token: tokenValue };
+                if (service) cfg.service = service;
+                return cfg;
+            }
+            case 'api_basic_auth': {
+                const cfg: Record<string, unknown> = { url: basicUrl, username: basicUsername, password: basicPassword };
+                if (service) cfg.service = service;
+                return cfg;
+            }
         }
     };
 
@@ -429,6 +441,19 @@ export function CredentialDrawer({ credential, isOpen, onClose, onSave, onUpdate
                             {type === 'api_token' && (
                                 <div className="space-y-4">
                                     <div className="space-y-1.5">
+                                        <label className="text-sm font-medium text-gray-700">Service</label>
+                                        <select
+                                            value={service}
+                                            onChange={(e) => setService(e.target.value as CredentialService | '')}
+                                            className="w-full px-3 py-2 bg-white border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500"
+                                        >
+                                            <option value="">None (generic API)</option>
+                                            {CREDENTIAL_SERVICE_OPTIONS.map((opt) => (
+                                                <option key={opt.value} value={opt.value}>{opt.label}</option>
+                                            ))}
+                                        </select>
+                                    </div>
+                                    <div className="space-y-1.5">
                                         <label className="text-sm font-medium text-gray-700">
                                             URL <span className="text-red-500">*</span>
                                         </label>
@@ -436,7 +461,7 @@ export function CredentialDrawer({ credential, isOpen, onClose, onSave, onUpdate
                                             type="text"
                                             value={tokenUrl}
                                             onChange={(e) => setTokenUrl(e.target.value)}
-                                            placeholder="https://api.example.com"
+                                            placeholder={service ? (SERVICE_URL_PLACEHOLDERS[service] ?? 'https://api.example.com') : 'https://api.example.com'}
                                             className="w-full px-3 py-2 bg-white border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500"
                                         />
                                     </div>
@@ -458,6 +483,19 @@ export function CredentialDrawer({ credential, isOpen, onClose, onSave, onUpdate
                             {type === 'api_basic_auth' && (
                                 <div className="space-y-4">
                                     <div className="space-y-1.5">
+                                        <label className="text-sm font-medium text-gray-700">Service</label>
+                                        <select
+                                            value={service}
+                                            onChange={(e) => setService(e.target.value as CredentialService | '')}
+                                            className="w-full px-3 py-2 bg-white border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500"
+                                        >
+                                            <option value="">None (generic API)</option>
+                                            {CREDENTIAL_SERVICE_OPTIONS.map((opt) => (
+                                                <option key={opt.value} value={opt.value}>{opt.label}</option>
+                                            ))}
+                                        </select>
+                                    </div>
+                                    <div className="space-y-1.5">
                                         <label className="text-sm font-medium text-gray-700">
                                             URL <span className="text-red-500">*</span>
                                         </label>
@@ -465,7 +503,7 @@ export function CredentialDrawer({ credential, isOpen, onClose, onSave, onUpdate
                                             type="text"
                                             value={basicUrl}
                                             onChange={(e) => setBasicUrl(e.target.value)}
-                                            placeholder="https://api.example.com"
+                                            placeholder={service ? (SERVICE_URL_PLACEHOLDERS[service] ?? 'https://api.example.com') : 'https://api.example.com'}
                                             className="w-full px-3 py-2 bg-white border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500"
                                         />
                                     </div>

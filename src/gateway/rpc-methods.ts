@@ -2902,11 +2902,13 @@ export function createRpcMethods(
       case "api_token":
         if (!config.url || typeof config.url !== "string") throw new Error("API Token credential requires url");
         if (!config.token || typeof config.token !== "string") throw new Error("API Token credential requires token");
+        if (config.service !== undefined && typeof config.service !== "string") throw new Error("service must be a string");
         break;
       case "api_basic_auth":
         if (!config.url || typeof config.url !== "string") throw new Error("API Basic Auth credential requires url");
         if (!config.username || typeof config.username !== "string") throw new Error("API Basic Auth credential requires username");
         if (!config.password || typeof config.password !== "string") throw new Error("API Basic Auth credential requires password");
+        if (config.service !== undefined && typeof config.service !== "string") throw new Error("service must be a string");
         break;
       default:
         throw new Error(`Unknown credential type: ${type}`);
@@ -2944,10 +2946,16 @@ export function createRpcMethods(
         return [config.username, config.host].filter(Boolean).join("@") || "SSH Key";
       case "kubeconfig":
         return "Kubeconfig uploaded";
-      case "api_token":
-        return (config.url as string) || "API Token";
-      case "api_basic_auth":
-        return (config.url as string) || "API Basic Auth";
+      case "api_token": {
+        const svc = config.service ? `${String(config.service).charAt(0).toUpperCase() + String(config.service).slice(1)}` : "";
+        const url = (config.url as string) || "API Token";
+        return svc ? `${svc} \u2014 ${url}` : url;
+      }
+      case "api_basic_auth": {
+        const svc = config.service ? `${String(config.service).charAt(0).toUpperCase() + String(config.service).slice(1)}` : "";
+        const url = (config.url as string) || "API Basic Auth";
+        return svc ? `${svc} \u2014 ${url}` : url;
+      }
       default:
         return type;
     }
@@ -3367,9 +3375,13 @@ export function createRpcMethods(
           if (config.url) tokenData.url = config.url;
           if (config.token) tokenData.token = config.token;
           if (config.headers) tokenData.headers = config.headers;
+          if (config.service) tokenData.service = config.service;
           files.push({ name: tokenFile, content: JSON.stringify(tokenData, null, 2), mode: 0o600 });
           fileNames.push(tokenFile);
-          metadata = { ...(config.url ? { url: config.url } : {}) };
+          metadata = {
+            ...(config.url ? { url: config.url } : {}),
+            ...(config.service ? { service: config.service } : {}),
+          };
           break;
         }
         case "api_basic_auth": {
@@ -3378,11 +3390,13 @@ export function createRpcMethods(
           if (config.url) authData.url = config.url;
           if (config.username) authData.username = config.username;
           if (config.password) authData.password = config.password;
+          if (config.service) authData.service = config.service;
           files.push({ name: authFile, content: JSON.stringify(authData, null, 2), mode: 0o600 });
           fileNames.push(authFile);
           metadata = {
             ...(config.url ? { url: config.url } : {}),
             ...(config.username ? { username: config.username } : {}),
+            ...(config.service ? { service: config.service } : {}),
           };
           break;
         }

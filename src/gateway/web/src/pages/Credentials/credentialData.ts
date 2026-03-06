@@ -26,3 +26,23 @@ export const CREDENTIAL_TYPE_OPTIONS: { value: CredentialType; label: string }[]
   { value: 'api_token', label: 'API Token' },
   { value: 'api_basic_auth', label: 'API Basic Auth' },
 ];
+
+export const CREDENTIAL_SERVICE_OPTIONS = [
+  { value: 'prometheus', label: 'Prometheus' },
+  { value: 'elasticsearch', label: 'Elasticsearch' },
+  { value: 'grafana', label: 'Grafana' },
+  { value: 'argocd', label: 'ArgoCD' },
+  { value: 'github', label: 'GitHub' },
+  { value: 'datadog', label: 'Datadog' },
+] as const;
+
+export type CredentialService = typeof CREDENTIAL_SERVICE_OPTIONS[number]['value'];
+
+export const SERVICE_URL_PLACEHOLDERS: Partial<Record<CredentialService, string>> = {
+  prometheus: 'https://prometheus.example.com',
+  elasticsearch: 'https://elasticsearch.example.com:9200',
+  grafana: 'https://grafana.example.com',
+  argocd: 'https://argocd.example.com',
+  github: 'https://api.github.com',
+  datadog: 'https://api.datadoghq.com',
+};

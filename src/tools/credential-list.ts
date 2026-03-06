@@ -11,6 +11,7 @@ import { loadConfig } from "../core/config.js";
 interface CredentialListParams {
   type?: string;
   name?: string;
+  service?: string;
 }
 
 interface CredentialEntry {
@@ -22,6 +23,48 @@ interface CredentialEntry {
   reachable?: boolean;
   server_version?: string;
   probe_error?: string;
+}
+
+/** Probe a Prometheus endpoint with GET /api/v1/status/buildinfo (3s timeout). */
+function probePrometheus(credFile: string): Promise<{ reachable: boolean; version?: string; error?: string }> {
+  return new Promise((resolve) => {
+    try {
+      const raw = fs.readFileSync(credFile, "utf-8");
+      const data = JSON.parse(raw) as { url?: string; token?: string; username?: string; password?: string };
+      if (!data.url) {
+        resolve({ reachable: false, error: "no url in credential" });
+        return;
+      }
+      const url = `${data.url.replace(/\/+$/, "")}/api/v1/status/buildinfo`;
+      const headers: Record<string, string> = {};
+      if (data.token) headers["Authorization"] = `Bearer ${data.token}`;
+
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 3000);
+
+      fetch(url, { headers, signal: controller.signal })
+        .then(async (res) => {
+          clearTimeout(timeout);
+          if (!res.ok) {
+            resolve({ reachable: false, error: `HTTP ${res.status}` });
+            return;
+          }
+          try {
+            const body = (await res.json()) as { data?: { version?: string } };
+            resolve({ reachable: true, version: body.data?.version ?? "unknown" });
+          } catch {
+            resolve({ reachable: true, version: "unknown" });
+          }
+        })
+        .catch((err) => {
+          clearTimeout(timeout);
+          const msg = err?.name === "AbortError" ? "connection timeout" : (err?.message?.split("\n")[0] ?? "unknown error");
+          resolve({ reachable: false, error: msg });
+        });
+    } catch (err) {
+      resolve({ reachable: false, error: err instanceof Error ? err.message : "failed to read credential" });
+    }
+  });
 }
 
 /** Probe a kubeconfig with `kubectl version` (3s timeout, parallel-safe). */
@@ -72,14 +115,17 @@ export function createCredentialListTool(kubeconfigRef: KubeconfigRef): ToolDefi
     description: `List available credentials in the current workspace.
 Returns credential names, types, descriptions, and connectivity status.
 For kubeconfig credentials, a connectivity probe is included.
-Use this to discover which credentials are available before running kubectl commands.
+For Prometheus credentials (service=prometheus), a health probe is included.
+Use this to discover which credentials are available before running kubectl commands or observability queries.
 
 Optional filters:
 - type: Filter by credential type (kubeconfig, ssh_key, ssh_password, api_token, api_basic_auth)
-- name: Filter by name (substring match)`,
+- name: Filter by name (substring match)
+- service: Filter by service tag (prometheus, elasticsearch, grafana, argocd, etc.)`,
     parameters: Type.Object({
       type: Type.Optional(Type.String({ description: "Filter by credential type" })),
       name: Type.Optional(Type.String({ description: "Filter by name (substring match)" })),
+      service: Type.Optional(Type.String({ description: "Filter by service tag (e.g. prometheus, elasticsearch)" })),
     }),
     async execute(_toolCallId, rawParams) {
       const params = rawParams as CredentialListParams;
@@ -111,6 +157,13 @@ Optional filters:
           const needle = params.name.toLowerCase();
           credentials = credentials.filter((c) => c.name.toLowerCase().includes(needle));
         }
+        if (params.service) {
+          const svc = params.service.toLowerCase();
+          credentials = credentials.filter((c) => {
+            const meta = c.metadata as Record<string, unknown> | undefined;
+            return meta?.service && String(meta.service).toLowerCase() === svc;
+          });
+        }
 
         // Internal enrichment: resolve full paths for probing (NOT returned to model)
         const enriched: CredentialEntry[] = credentials.map((c) => ({
@@ -137,15 +190,41 @@ Optional filters:
           }
         }
 
+        // Probe Prometheus connectivity in parallel
+        const promCreds = enriched.filter((c) => {
+          const meta = c.metadata as Record<string, unknown> | undefined;
+          return (c.type === "api_token" || c.type === "api_basic_auth") && meta?.service === "prometheus";
+        });
+        if (promCreds.length > 0) {
+          const probes = await Promise.all(
+            promCreds.map(async (c) => {
+              const credFile = c.files.find((f) => f.endsWith(".token") || f.endsWith(".auth")) ?? c.files[0];
+              return { name: c.name, probe: await probePrometheus(credFile) };
+            }),
+          );
+          for (const { name, probe } of probes) {
+            const cred = enriched.find((c) => c.name === name);
+            if (cred) {
+              cred.reachable = probe.reachable;
+              if (probe.version) cred.server_version = probe.version;
+              if (probe.error) cred.probe_error = probe.error;
+            }
+          }
+        }
+
         // Map to safe return structure — strip files[], metadata, and other sensitive fields
-        const safeResult = enriched.map((c) => ({
-          name: c.name,
-          type: c.type,
-          description: c.description ?? null,
-          ...(c.reachable !== undefined ? { reachable: c.reachable } : {}),
-          ...(c.server_version ? { server_version: c.server_version } : {}),
-          ...(c.probe_error ? { probe_error: c.probe_error } : {}),
-        }));
+        const safeResult = enriched.map((c) => {
+          const meta = c.metadata as Record<string, unknown> | undefined;
+          return {
+            name: c.name,
+            type: c.type,
+            description: c.description ?? null,
+            ...(meta?.service ? { service: meta.service } : {}),
+            ...(c.reachable !== undefined ? { reachable: c.reachable } : {}),
+            ...(c.server_version ? { server_version: c.server_version } : {}),
+            ...(c.probe_error ? { probe_error: c.probe_error } : {}),
+          };
+        });
 
         // Build selection hint for the agent
         const reachableKubeconfigs = kubeconfigs.filter((c) => c.reachable);
