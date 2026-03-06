@@ -27,6 +27,7 @@ import {
 import type { AgentMessage } from "@mariozechner/pi-agent-core";
 import { createRestrictedBashTool } from "../restricted-bash.js";
 import { createNodeExecTool } from "../node-exec.js";
+import { createRunSkillTool } from "../run-skill.js";
 import type { KubeconfigRef } from "../../core/agent-factory.js";
 import { loadProxyConfig } from "../../core/llm-proxy.js";
 import { getDefaultLlm } from "../../core/config.js";
@@ -49,7 +50,8 @@ function getSkillsPrompt(): string {
   if (cachedSkillsPrompt === null) {
     const { skills: coreSkills } = loadSkillsFromDir({ dir: "skills/core", source: "deep-search" });
     const { skills: extSkills } = loadSkillsFromDir({ dir: "skills/extension", source: "deep-search" });
-    cachedSkillsPrompt = formatSkillsForPrompt([...coreSkills, ...extSkills]) || "";
+    const { skills: obsSkills } = loadSkillsFromDir({ dir: "skills/observability", source: "deep-search" });
+    cachedSkillsPrompt = formatSkillsForPrompt([...coreSkills, ...extSkills, ...obsSkills]) || "";
   }
   return cachedSkillsPrompt;
 }
@@ -144,7 +146,7 @@ async function createSubAgentSession(systemPrompt: string, options?: SubAgentOpt
   const { session } = await createAgentSession({
     model: dynamicModel ?? undefined,
     tools: [readTool],
-    customTools: [createRestrictedBashTool(options?.kubeconfigRef), createNodeExecTool(options?.kubeconfigRef)],
+    customTools: [createRestrictedBashTool(options?.kubeconfigRef), createNodeExecTool(options?.kubeconfigRef), createRunSkillTool(options?.kubeconfigRef)],
     resourceLoader: loader,
     sessionManager: SessionManager.inMemory(),
     authStorage: getSharedAuth(),

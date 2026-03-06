@@ -27,7 +27,7 @@ function loadDisabledBuiltins(): Set<string> {
  * Skill scope directories to search (in priority order, CLI fallback).
  * Higher-specificity scopes first: personal > team > builtin.
  */
-const SKILL_SCOPES = ["user", "extension", "team", "core"];
+const SKILL_SCOPES = ["user", "extension", "team", "core", "observability"];
 
 /**
  * Build the list of directories to search for a specific skill's scripts.
