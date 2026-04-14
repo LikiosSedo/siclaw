@@ -19,7 +19,6 @@ import { registration as localScript } from "./script-exec/local-script.js";
 import { registration as investigationFeedback } from "./query/investigation-feedback.js";
 import { registration as credentialList } from "./query/credential-list.js";
 import { registration as clusterInfo } from "./query/cluster-info.js";
-import { registration as knowledgeSearch } from "./query/knowledge-search.js";
 import { registration as resolvePodNetns } from "./query/resolve-pod-netns.js";
 import { registration as memorySearch } from "./query/memory-search.js";
 import { registration as memoryGet } from "./query/memory-get.js";
@@ -30,7 +29,7 @@ import { registration as manageSchedule } from "./workflow/manage-schedule.js";
 import { registration as taskReport } from "./workflow/task-report.js";
 import { registration as skillPreview } from "./workflow/skill-preview.js";
 
-// Total: 18 entries
+// Total: 17 entries
 export const allToolEntries: ToolEntry[] = [
   // ── cmd-exec ──
   nodeExec, podExec, restrictedBash,
@@ -38,7 +37,7 @@ export const allToolEntries: ToolEntry[] = [
   nodeScript, podScript, localScript,
   // ── query ──
   investigationFeedback, credentialList, clusterInfo,
-  knowledgeSearch, resolvePodNetns, memorySearch, memoryGet,
+  resolvePodNetns, memorySearch, memoryGet,
   // ── workflow ──
   deepSearch, saveFeedback, manageSchedule, taskReport, skillPreview,
 ];

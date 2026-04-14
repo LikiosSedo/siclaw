@@ -440,7 +440,6 @@ async function createHarness(opts?: { isK8sMode?: boolean }): Promise<TestHarnes
     undefined, // resourceNotifier
     undefined, // metricsAggregator
     null,      // cronService
-    null,      // knowledgeIndexer
     isK8sMode,
   );
 

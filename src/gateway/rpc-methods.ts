@@ -56,7 +56,6 @@ import { sql, gte, sum, count } from "drizzle-orm";
 import { sessionStats } from "./db/schema.js";
 import type { MetricsAggregator } from "./metrics-aggregator.js";
 import { KnowledgeDocRepository } from "./db/repositories/knowledge-doc-repo.js";
-import type { MemoryIndexer } from "../memory/index.js";
 import { resolveUnderDir } from "../shared/path-utils.js";
 import { loadConfig } from "../core/config.js";
 import { type DpStatus, type DpChecklist, createChecklist, syncChecklistFromStatus, type DpState } from "../tools/workflow/dp-tools.js";
@@ -168,7 +167,6 @@ export function createRpcMethods(
   resourceNotifier?: ResourceNotifier,
   metricsAggregator?: MetricsAggregator,
   cronService?: CronService | null,
-  knowledgeIndexer?: MemoryIndexer | null,
   isK8sMode = false,
 ): {
   methods: Map<string, RpcHandler>;
@@ -2211,20 +2209,6 @@ export function createRpcMethods(
     return { id: docId, name, filePath, sizeBytes };
   }
 
-  // Shared helper: sync indexer and update chunk counts for given docs
-  async function syncAndUpdateChunks(docs: Array<{ id: string; filePath: string }>) {
-    if (!knowledgeIndexer || !knowledgeDocRepo) return;
-    try {
-      await knowledgeIndexer.sync();
-      for (const doc of docs) {
-        const chunkCount = knowledgeIndexer.countChunksByFile(doc.filePath);
-        await knowledgeDocRepo.updateChunkCount(doc.id, chunkCount);
-      }
-    } catch (err) {
-      console.warn("[kb-rpc] Knowledge indexer sync failed:", err);
-    }
-  }
-
   methods.set("kb.upload", async (params, context: RpcContext) => {
     requireAdmin(context);
 
@@ -2235,8 +2219,6 @@ export function createRpcMethods(
 
     const doc = await upsertKnowledgeDoc(fileName, content, context.auth?.userId);
     console.log(`[kb-rpc] kb.upload: name=${doc.name}, file=${doc.filePath}, size=${doc.sizeBytes}, by=${context.auth?.username}`);
-
-    await syncAndUpdateChunks([doc]);
 
     return { id: doc.id, name: doc.name };
   });
@@ -2254,7 +2236,6 @@ export function createRpcMethods(
     }
 
     const results: Array<{ id: string; name: string; error?: string }> = [];
-    const created: Array<{ id: string; filePath: string }> = [];
 
     for (const item of items) {
       try {
@@ -2262,16 +2243,10 @@ export function createRpcMethods(
         if (!item.fileName) throw new Error("Missing fileName");
         const doc = await upsertKnowledgeDoc(item.fileName, item.content, context.auth?.userId);
         results.push({ id: doc.id, name: doc.name });
-        created.push({ id: doc.id, filePath: doc.filePath });
         console.log(`[kb-rpc] kb.batchUpload: name=${doc.name}, file=${doc.filePath}, size=${doc.sizeBytes}, by=${context.auth?.username}`);
       } catch (err: any) {
         results.push({ id: "", name: item.fileName || "(unnamed)", error: err?.message || "Upload failed" });
       }
-    }
-
-    // Single indexer sync for all successfully created docs
-    if (created.length > 0) {
-      await syncAndUpdateChunks(created);
     }
 
     return { results };
@@ -2300,15 +2275,6 @@ export function createRpcMethods(
       }
     } catch (err) {
       console.warn(`[kb-rpc] kb.delete: file cleanup failed for ${doc.filePath}:`, err);
-    }
-
-    // Sync indexer to remove orphaned chunks
-    if (knowledgeIndexer) {
-      try {
-        await knowledgeIndexer.sync();
-      } catch (err) {
-        console.warn("[kb-rpc] Knowledge indexer sync failed after delete:", err);
-      }
     }
 
     return { ok: true };

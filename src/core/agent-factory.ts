@@ -64,8 +64,6 @@ export interface CreateSiclawSessionOpts {
   mcpTools?: ToolDefinition[];
   /** User ID for per-user skill directory isolation (local spawner mode) */
   userId?: string;
-  /** Pre-initialized knowledge base indexer (Gateway level) — for knowledge_search tool */
-  knowledgeIndexer?: MemoryIndexer;
 }
 
 export interface SiclawSessionResult {
@@ -297,7 +295,6 @@ export async function createSiclawSession(
     refs: {
       kubeconfigRef, userId, sessionIdRef, llmConfigRef,
       memoryRef, dpStateRef,
-      knowledgeIndexer: opts?.knowledgeIndexer,
       memoryIndexer,
       memoryDir,
     },
