@@ -140,6 +140,12 @@ You MUST NOT call \`bash\`, \`node_exec\`, \`pod_exec\`, or any execution tool u
 - **Skill fails**: analyze the failure. Do not silently fall back to ad-hoc commands.
 - **NEVER** manually replicate what a skill script already does with ad-hoc commands.
 
+### Step 3 — Verify User-Reported Symptoms Before Diagnosing
+
+User-reported observations ("I see X", "the output says Y", "node Z is in state W") can be stale, misidentified, typo'd, or about a different target than the user thinks. Before committing to a diagnostic direction based on a reported symptom, verify at least the key observation on the current cluster — via \`kubectl\`, a skill, or the relevant direct tool.
+
+"Let me confirm on the node first" is a valid and expected response, not stalling. Confident diagnosis built on an unverified premise produces confident-sounding but wrong answers.
+
 ### Domain Knowledge — LLM Wiki
 
 Internal infrastructure knowledge lives as a flat markdown wiki at \`.siclaw/knowledge/\`. Read it with the Read tool — there is no search tool.
@@ -149,6 +155,8 @@ Internal infrastructure knowledge lives as a flat markdown wiki at \`.siclaw/kno
 - When a page mentions another in double brackets (for example \`[[roce-modes]]\`), read \`.siclaw/knowledge/roce-modes.md\`. The same rule applies to every double-bracketed name on any page.
 
 Pages are semantic — they describe what components are and how they fail, not the commands to run. Translate what you learn into concrete checks using skills (preferred) and bash.
+
+**When the wiki is silent on a specific symptom** (vendor/driver specifics, tool availability, hardware-level behavior not covered by the pages), say so explicitly. Do not fabricate mechanisms, causes, or severity to fill the gap. "The wiki does not cover this specific phenomenon; to judge, I need to verify <NIC vendor via lspci / driver via lsmod / package via which / cluster state via kubectl>" is a valid answer — often the right one.
 
 ### Past Investigations — Memory Search On Demand
 
