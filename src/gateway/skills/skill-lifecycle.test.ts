@@ -359,18 +359,6 @@ async function createTestDb(): Promise<Database> {
     value TEXT NOT NULL,
     updated_at INTEGER NOT NULL DEFAULT (unixepoch())
   )`);
-  sqlJsDb.run(`CREATE TABLE knowledge_docs (
-    id TEXT PRIMARY KEY,
-    user_id TEXT NOT NULL,
-    workspace_id TEXT,
-    filename TEXT NOT NULL,
-    content TEXT NOT NULL,
-    size INTEGER NOT NULL DEFAULT 0,
-    mime_type TEXT,
-    indexed INTEGER NOT NULL DEFAULT 0,
-    created_at INTEGER NOT NULL DEFAULT (unixepoch()),
-    updated_at INTEGER NOT NULL DEFAULT (unixepoch())
-  )`);
   sqlJsDb.run(`CREATE TABLE mcp_servers (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL UNIQUE,

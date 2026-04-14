@@ -381,19 +381,6 @@ const DDL_STATEMENTS = [
     UNIQUE KEY uk_provider_model (provider_id, model_id)
   )`,
 
-  `CREATE TABLE IF NOT EXISTS knowledge_docs (
-    id VARCHAR(64) PRIMARY KEY,
-    name VARCHAR(500) NOT NULL,
-    file_path VARCHAR(500) NOT NULL,
-    content MEDIUMTEXT,
-    size_bytes INT NOT NULL DEFAULT 0,
-    chunk_count INT NOT NULL DEFAULT 0,
-    uploaded_by VARCHAR(32),
-    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-    FOREIGN KEY (uploaded_by) REFERENCES users(id) ON DELETE SET NULL
-  )`,
-
   `CREATE TABLE IF NOT EXISTS mcp_servers (
     id VARCHAR(64) PRIMARY KEY,
     name VARCHAR(255) NOT NULL UNIQUE,
@@ -470,7 +457,6 @@ const INDEX_STATEMENTS = [
   `ALTER TABLE cron_job_runs ADD INDEX idx_cron_job_runs_job (job_id, created_at)`,
   `ALTER TABLE cron_jobs ADD INDEX idx_cron_jobs_status_assigned (status, assigned_to)`,
   `ALTER TABLE cron_instances ADD INDEX idx_cron_instances_heartbeat (heartbeat_at)`,
-  `ALTER TABLE knowledge_docs ADD INDEX idx_knowledge_docs_name (name(255))`,
   `ALTER TABLE feedback_reports ADD INDEX idx_feedback_reports_user (user_id, created_at)`,
   `ALTER TABLE feedback_reports ADD INDEX idx_feedback_reports_session (session_id)`,
   `ALTER TABLE skill_space_members ADD INDEX idx_skill_space_members_space (skill_space_id)`,
@@ -512,16 +498,12 @@ export async function initSchema(db: Database): Promise<void> {
     `ALTER TABLE clusters CHANGE COLUMN description infra_context TEXT`,
     `ALTER TABLE cron_jobs ADD COLUMN workspace_id VARCHAR(64)`,
     `ALTER TABLE cron_jobs ADD CONSTRAINT fk_cron_jobs_workspace FOREIGN KEY (workspace_id) REFERENCES workspaces(id)`,
-    // Knowledge docs: drop description column
-    `ALTER TABLE knowledge_docs DROP COLUMN description`,
     // Per-cluster debug image
     `ALTER TABLE clusters ADD COLUMN debug_image TEXT`,
     // Skill Spaces
     `ALTER TABLE skills MODIFY COLUMN scope ENUM('builtin','team','personal','global','skillset') NOT NULL DEFAULT 'personal'`,
     `ALTER TABLE skills ADD COLUMN skill_space_id VARCHAR(64) NULL`,
     `ALTER TABLE skills ADD CONSTRAINT fk_skills_skill_space FOREIGN KEY (skill_space_id) REFERENCES skill_spaces(id) ON DELETE SET NULL`,
-    // Knowledge docs: store original content for recovery
-    `ALTER TABLE knowledge_docs ADD COLUMN content MEDIUMTEXT`,
     // Rename skill scope "team" → "global"
     `UPDATE skills SET scope='global' WHERE scope='team'`,
     `ALTER TABLE skills CHANGE COLUMN team_source_skill_id global_source_skill_id VARCHAR(64) NULL`,
@@ -565,6 +547,10 @@ export async function initSchema(db: Database): Promise<void> {
     // ── Cron session reuse ──
     `ALTER TABLE sessions ADD COLUMN source VARCHAR(20) NOT NULL DEFAULT 'pilot'`,
     `ALTER TABLE cron_job_runs ADD COLUMN session_id VARCHAR(64)`,
+    // ── LLM Wiki replaces RAG: drop the knowledge_docs table ──
+    // Wiki is filesystem-backed and source-controlled via git; the DB layer
+    // is no longer used. Harmless no-op on fresh installs.
+    `DROP TABLE IF EXISTS knowledge_docs`,
   ];
   for (const stmt of MIGRATIONS) {
     try {

@@ -55,7 +55,6 @@ import type { ResourceNotifier } from "../shared/resource-sync.js";
 import { sql, gte, sum, count } from "drizzle-orm";
 import { sessionStats } from "./db/schema.js";
 import type { MetricsAggregator } from "./metrics-aggregator.js";
-import { KnowledgeDocRepository } from "./db/repositories/knowledge-doc-repo.js";
 import { resolveUnderDir } from "../shared/path-utils.js";
 import { loadConfig } from "../core/config.js";
 import { type DpStatus, type DpChecklist, createChecklist, syncChecklistFromStatus, type DpState } from "../tools/workflow/dp-tools.js";
@@ -192,7 +191,6 @@ export function createRpcMethods(
   const workspaceRepo = db ? new WorkspaceRepository(db) : null;
   const sysConfigRepo = db ? new SystemConfigRepository(db) : null;
   const mcpRepo = db ? new McpServerRepository(db) : null;
-  const knowledgeDocRepo = db ? new KnowledgeDocRepository(db) : null;
   const skillContentRepo = db ? new SkillContentRepository(db) : null;
   const clusterRepo = db ? new ClusterRepository(db) : null;
   const userClusterConfigRepo = db ? new UserClusterConfigRepository(db) : null;
@@ -2096,53 +2094,71 @@ export function createRpcMethods(
     return { id, enabled: newEnabled };
   });
 
-  // ── Knowledge Base ────────────────────────────────
+  // ── Wiki (read-only, filesystem-backed) ────────────────────────────────
+  //
+  // The wiki lives as flat markdown files in knowledgeDir. There is no DB
+  // layer: kb.list enumerates .md files on disk, kb.get reads one file.
+  // Updates happen via git + deployment sync (see overlay/knowledge/compiled/
+  // in siclaw-inner) — never through these RPCs.
 
   const knowledgeDir = path.resolve(process.cwd(), loadConfig().paths.knowledgeDir);
 
   methods.set("kb.list", async (_params, context: RpcContext) => {
     requireAdmin(context);
-    if (!knowledgeDocRepo) throw new Error("Database not available");
-    const rows = await knowledgeDocRepo.list();
-    return {
-      docs: rows.map((r) => ({
-        id: r.id,
-        name: r.name,
-        filePath: r.filePath,
-        sizeBytes: r.sizeBytes,
-        chunkCount: r.chunkCount,
-        uploadedBy: r.uploadedBy,
-        createdAt: r.createdAt?.toISOString(),
-        updatedAt: r.updatedAt?.toISOString(),
-      })),
-    };
+    if (!fs.existsSync(knowledgeDir)) return { docs: [] };
+
+    const entries = fs.readdirSync(knowledgeDir, { withFileTypes: true });
+    const docs = entries
+      .filter((e) => e.isFile() && e.name.endsWith(".md"))
+      .map((e) => {
+        const fullPath = path.join(knowledgeDir, e.name);
+        const stat = fs.statSync(fullPath);
+        const iso = stat.mtime.toISOString();
+        return {
+          id: e.name,
+          name: e.name,
+          filePath: e.name,
+          sizeBytes: stat.size,
+          chunkCount: 0,
+          uploadedBy: null,
+          createdAt: iso,
+          updatedAt: iso,
+        };
+      })
+      .sort((a, b) => a.name.localeCompare(b.name));
+
+    return { docs };
   });
 
   methods.set("kb.get", async (params, context: RpcContext) => {
     requireAdmin(context);
-    if (!knowledgeDocRepo) throw new Error("Database not available");
     const id = params.id as string;
     if (!id) throw new Error("Missing required param: id");
-    const doc = await knowledgeDocRepo.getById(id);
-    if (!doc) throw new Error("Document not found");
 
-    // Read file content (path traversal protected)
-    const fullPath = resolveUnderDir(knowledgeDir, doc.filePath);
-    let content = "";
-    if (fs.existsSync(fullPath)) {
-      content = fs.readFileSync(fullPath, "utf-8");
-    } else {
-      console.warn(`[kb-rpc] kb.get: file missing on disk for doc id=${id} path=${doc.filePath}`);
+    // Path traversal protection: ensure the resolved path stays under knowledgeDir.
+    let fullPath: string;
+    try {
+      fullPath = resolveUnderDir(knowledgeDir, id);
+    } catch {
+      throw new Error("Invalid path");
     }
+
+    if (!fs.existsSync(fullPath) || !fs.statSync(fullPath).isFile()) {
+      throw new Error("Document not found");
+    }
+
+    const stat = fs.statSync(fullPath);
+    const iso = stat.mtime.toISOString();
+    const content = fs.readFileSync(fullPath, "utf-8");
     return {
-      id: doc.id,
-      name: doc.name,
-      filePath: doc.filePath,
-      sizeBytes: doc.sizeBytes,
-      chunkCount: doc.chunkCount,
-      uploadedBy: doc.uploadedBy,
-      createdAt: doc.createdAt?.toISOString(),
-      updatedAt: doc.updatedAt?.toISOString(),
+      id,
+      name: id,
+      filePath: id,
+      sizeBytes: stat.size,
+      chunkCount: 0,
+      uploadedBy: null,
+      createdAt: iso,
+      updatedAt: iso,
       content,
     };
   });

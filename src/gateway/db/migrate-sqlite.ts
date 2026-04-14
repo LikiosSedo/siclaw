@@ -368,18 +368,6 @@ const DDL_STATEMENTS = [
     created_at        INTEGER NOT NULL
   )`,
 
-  `CREATE TABLE IF NOT EXISTS knowledge_docs (
-    id TEXT PRIMARY KEY,
-    name TEXT NOT NULL,
-    file_path TEXT NOT NULL,
-    content TEXT,
-    size_bytes INTEGER NOT NULL DEFAULT 0,
-    chunk_count INTEGER NOT NULL DEFAULT 0,
-    uploaded_by TEXT REFERENCES users(id) ON DELETE SET NULL,
-    created_at INTEGER NOT NULL DEFAULT (unixepoch()),
-    updated_at INTEGER NOT NULL DEFAULT (unixepoch())
-  )`,
-
   `CREATE TABLE IF NOT EXISTS mcp_servers (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL UNIQUE,
@@ -438,7 +426,6 @@ const INDEX_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS idx_cron_instances_heartbeat ON cron_instances(heartbeat_at)`,
   `CREATE INDEX IF NOT EXISTS idx_feedback_reports_user ON feedback_reports(user_id, created_at)`,
   `CREATE INDEX IF NOT EXISTS idx_feedback_reports_session ON feedback_reports(session_id)`,
-  `CREATE INDEX IF NOT EXISTS idx_knowledge_docs_name ON knowledge_docs(name)`,
   `CREATE INDEX IF NOT EXISTS idx_skill_space_members_user ON skill_space_members(user_id)`,
   `CREATE INDEX IF NOT EXISTS idx_skill_space_members_space ON skill_space_members(skill_space_id)`,
   `CREATE INDEX IF NOT EXISTS idx_skills_skill_space ON skills(skill_space_id)`,
@@ -470,8 +457,6 @@ export async function runSqliteMigrations(db: Database): Promise<void> {
     `ALTER TABLE workspace_clusters RENAME COLUMN env_id TO cluster_id`,
     // Rename description → infra_context
     `ALTER TABLE clusters RENAME COLUMN description TO infra_context`,
-    // Knowledge docs: drop description column
-    `ALTER TABLE knowledge_docs DROP COLUMN description`,
     // Per-cluster debug image
     `ALTER TABLE clusters ADD COLUMN debug_image TEXT`,
     // Rename skill_sets → skill_spaces, skill_set_members → skill_space_members
@@ -483,8 +468,6 @@ export async function runSqliteMigrations(db: Database): Promise<void> {
     `ALTER TABLE skills ADD COLUMN skill_space_id TEXT REFERENCES skill_spaces(id) ON DELETE SET NULL`,
     // Skill spaces: invite token for share links
     `ALTER TABLE skill_spaces ADD COLUMN invite_token TEXT`,
-    // Knowledge docs: store original content for recovery
-    `ALTER TABLE knowledge_docs ADD COLUMN content TEXT`,
     // Rename skill scope "team" → "global"
     `UPDATE skills SET scope='global' WHERE scope='team'`,
     `ALTER TABLE skills RENAME COLUMN team_source_skill_id TO global_source_skill_id`,
@@ -540,6 +523,12 @@ export async function runSqliteMigrations(db: Database): Promise<void> {
     // ── Cron session reuse ──
     `ALTER TABLE sessions ADD COLUMN source TEXT NOT NULL DEFAULT 'pilot'`,
     `ALTER TABLE cron_job_runs ADD COLUMN session_id TEXT`,
+    // ── LLM Wiki replaces RAG: drop the knowledge_docs table ──
+    // Wiki is filesystem-backed and source-controlled via git; the DB layer
+    // is no longer used. Harmless no-op on fresh installs.
+    `DROP TRIGGER IF EXISTS trg_knowledge_docs_updated_at`,
+    `DROP INDEX IF EXISTS idx_knowledge_docs_name`,
+    `DROP TABLE IF EXISTS knowledge_docs`,
   ];
   for (const stmt of MIGRATIONS) {
     try {
@@ -638,15 +627,6 @@ export async function runSqliteMigrations(db: Database): Promise<void> {
     FOR EACH ROW
     BEGIN
       UPDATE mcp_servers SET updated_at = unixepoch() WHERE id = NEW.id;
-    END
-  `));
-
-  sdb.run(sql.raw(`
-    CREATE TRIGGER IF NOT EXISTS trg_knowledge_docs_updated_at
-    AFTER UPDATE ON knowledge_docs
-    FOR EACH ROW
-    BEGIN
-      UPDATE knowledge_docs SET updated_at = unixepoch() WHERE id = NEW.id;
     END
   `));
 
